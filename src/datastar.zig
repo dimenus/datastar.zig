@@ -1,5 +1,6 @@
 const std = @import("std");
 pub const pubsub = @import("pubsub");
+pub const options = @import("options");
 
 const Io = std.Io;
 const Allocator = std.mem.Allocator;

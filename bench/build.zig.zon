@@ -3,7 +3,12 @@
     .version = "0.0.0",
     .fingerprint = 0xb8b2a8309ed6bd72,
     .minimum_zig_version = "0.16.0",
-    .dependencies = .{},
+    .dependencies = .{
+        .pubsub = .{
+            .url = "git+https://github.com/zigster64/pubsub.zig#b2af7f69508cfdf9620e6ddf508896dc1a44f7e1",
+            .hash = "pubsub-0.0.0-6dy2AYOkAADMSlmPCxjKD8cYTfjSjd-ZLFauHy43FGv7",
+        },
+    },
 
     .paths = .{
         "build.zig",

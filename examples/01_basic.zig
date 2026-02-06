@@ -1,6 +1,6 @@
 const std = @import("std");
 const datastar = @import("datastar");
-const options = @import("options");
+const options = datastar.options;
 const HTTPRequest = datastar.HTTPRequest;
 
 const Io = std.Io;

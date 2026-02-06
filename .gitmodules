@@ -1,0 +1,6 @@
+[submodule "bench/datastar-dotnet"]
+	path = bench/datastar-dotnet
+	url = https://github.com/dimenus/datastar-dotnet.git
+[submodule "bench/datastar-go"]
+	path = bench/datastar-go
+	url = https://github.com/dimenus/datastar-go.git

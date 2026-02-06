@@ -23,6 +23,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
     });
     datastar_module.addImport("pubsub", pubsub.module("pubsub"));
+    datastar_module.addOptions("options", options);
 
     // Add test step for server.zig
     const server_tests = b.addTest(.{
@@ -84,7 +85,6 @@ pub fn build(b: *std.Build) void {
             }),
         });
         exe.root_module.addImport("datastar", datastar_module);
-        exe.root_module.addOptions("options", options);
         b.installArtifact(exe);
 
         const run_cmd = b.addRunArtifact(exe);
