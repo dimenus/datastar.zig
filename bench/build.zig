@@ -4,8 +4,9 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
+    const enable_fibers = b.option(bool, "enable_fibers", "Use kqueue fibers for SSE concurrency") orelse true;
     const options = b.addOptions();
-    options.addOption(bool, "enable_fibers", true);
+    options.addOption(bool, "enable_fibers", enable_fibers);
 
     const pubsub = b.dependency("pubsub", .{
         .target = target,
