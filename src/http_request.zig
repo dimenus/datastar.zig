@@ -55,7 +55,6 @@ pub fn NewSSESync(http: *HTTPRequest) !SSE {
 /// Return a new SSE object with custom options
 pub fn NewSSEOpt(http: *HTTPRequest, opt: SSEOptions) !SSE {
     const buf_size = if (opt.buffer_size != 0) opt.buffer_size else datastar.DEFAULT_BUFFER_SIZE;
-    const buf = try http.arena.alloc(u8, buf_size);
 
     // IF we are text/event-stream AND we have no content-length (chunked encoding)
     // THEN detach the request from the connection - because the browser will never queue
@@ -64,44 +63,66 @@ pub fn NewSSEOpt(http: *HTTPRequest, opt: SSEOptions) !SSE {
         http.detach = true;
     }
 
-    // need to create a BodyWriter on the heap, because we use it after this
-    // because this is on the arena owned by the handleConnection->request ...
-    // that means the handler needs to stay alive for as long we expect to keep
-    // using this bodyWriter. This has implications for pub/sub
-    const res = try http.arena.create(std.http.BodyWriter);
-    var headers: []const std.http.Header = try http.mergeHeaders(&.{
+    // Always keep the SSE content-type / cache-control headers. Previously
+    // `extra_headers` *replaced* the merge result and dropped them.
+    const sse_headers = [_]std.http.Header{
         .{ .name = "content-type", .value = "text/event-stream; charset=UTF-8" },
         .{ .name = "cache-control", .value = "no-cache" },
-    });
-    if (opt.extra_headers) |extras| {
-        headers = try http.mergeHeaders(extras);
+    };
+    const headers: []const std.http.Header = if (opt.extra_headers) |extras| blk: {
+        const combined = try http.arena.alloc(std.http.Header, sse_headers.len + extras.len);
+        @memcpy(combined[0..sse_headers.len], &sse_headers);
+        @memcpy(combined[sse_headers.len..], extras);
+        break :blk try http.mergeHeaders(combined);
+    } else try http.mergeHeaders(&sse_headers);
+
+    const allocating_writer = blk: {
+        if (opt.buffer_size == 0) break :blk Io.Writer.Allocating.init(http.arena);
+        break :blk Io.Writer.Allocating.initCapacity(http.arena, buf_size) catch Io.Writer.Allocating.init(http.arena);
+    };
+
+    http.replied = true;
+
+    // One-shot (non-sync): defer the HTTP response until close() so we can emit
+    // Content-Length in a single respond() — avoids chunked framing + a second
+    // BodyWriter buffer for the common Datastar morph path.
+    if (!opt.sync) {
+        return .{
+            .stream = null,
+            .req = http.req,
+            .headers = headers,
+            .output_buffer = allocating_writer,
+            .buffer_size = opt.buffer_size,
+            .sync = false,
+            .io = http.io,
+            .start_time = Io.Clock.real.now(http.io),
+        };
     }
 
+    // Sync / long-lived: start a chunked stream immediately and flush headers.
+    const buf = try http.arena.alloc(u8, buf_size);
+    const res = try http.arena.create(std.http.BodyWriter);
     res.* = try http.req.respondStreaming(
         buf,
         .{ .respond_options = .{ .extra_headers = headers } },
     );
-    const allocating_writer = blk: {
-        if (opt.buffer_size == 0) break :blk Io.Writer.Allocating.init(http.arena);
-        break :blk Io.Writer.Allocating.initCapacity(http.arena, opt.buffer_size) catch Io.Writer.Allocating.init(http.arena);
-    };
-    if (opt.sync) {
-        try res.flush();
-    }
+    try res.flush();
 
-    http.replied = true;
     return .{
         .stream = res,
+        .req = null,
+        .headers = headers,
         .output_buffer = allocating_writer,
         .buffer_size = opt.buffer_size,
-        .sync = opt.sync,
+        .sync = true,
         .io = http.io,
         .start_time = Io.Clock.real.now(http.io),
     };
 }
 
 const default_headers = &[_]std.http.Header{
-    .{ .name = "Connection", .value = "keep-alive" },
+    // Do not force Connection: keep-alive — std.http.Server owns persistence
+    // and must be free to emit connection: close when the client asked for it.
     .{ .name = "X-Powered-By", .value = "datastar.zig" },
 };
 
@@ -454,19 +475,23 @@ test "mergeHeaders" {
 
     const merged = try req.mergeHeaders(extra);
 
-    // defaults (2) + extra (1) = 3
-    // defaults are Connection and X-Powered-By
-    try std.testing.expectEqual(3, merged.len);
+    // defaults (1: X-Powered-By) + extra (1) = 2
+    try std.testing.expectEqual(2, merged.len);
 
     var found_test_header = false;
+    var found_powered_by = false;
 
     for (merged) |h| {
         if (std.mem.eql(u8, h.name, "X-Test") and std.mem.eql(u8, h.value, "True")) {
             found_test_header = true;
         }
+        if (std.mem.eql(u8, h.name, "X-Powered-By")) {
+            found_powered_by = true;
+        }
     }
 
     try std.testing.expect(found_test_header);
+    try std.testing.expect(found_powered_by);
 }
 
 test "readSignals GET" {
